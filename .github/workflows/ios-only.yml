@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright 2026 the ScarletNX contributors
+name: iOS IPA Only
+
+on:
+  push:
+    branches: [ios-build]
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    name: iOS IPA (arm64)
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      MOLTENVK_RELEASE: v1.4.1-ryujinx
+      MOLTENVK_IOS_SHA256: 7cec48d4e73cf9eb89b60e8596758900caaf8398c49ae8abe4544295fb7e0c84
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: Name the base commit
+        id: base
+        shell: bash
+        run: echo "short=$(git rev-parse --short=7 HEAD~1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: .cache/cpm
+          key: cpmutil-apple-${{ hashFiles('cpmfile.json', '.patch/**') }}
+          restore-keys: cpmutil-apple-
+      - name: Install tools
+        run: brew install ninja meson ccache
+      - uses: actions/cache/restore@v5
+        with:
+          path: .cache/ccache
+          key: ccache-apple-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-apple-
+      - uses: actions/cache/restore@v5
+        with:
+          path: .cache/deps
+          key: deps-apple-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: deps-apple-
+      - name: Set up the caches
+        run: |
+          {
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.cache/ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_NOHASHDIR=true"
+            echo "SNX_DEPS_CACHE=$GITHUB_WORKSPACE/.cache/deps"
+          } >> "$GITHUB_ENV"
+      - name: Build the app for iOS
+        run: scripts/ci/apple.sh ios_build
+      - uses: actions/cache/save@v5
+        with:
+          path: .cache/ccache
+          key: ccache-apple-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/cache/save@v5
+        with:
+          path: .cache/deps
+          key: deps-apple-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Make the IPA
+        env:
+          SHORT: ${{ steps.base.outputs.short }}
+        run: scripts/ci/apple.sh ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ScarletNX-ios-arm64-${{ steps.base.outputs.short }}.ipa
+          archive: false
+          if-no-files-found: error
